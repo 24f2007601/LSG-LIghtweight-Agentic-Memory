@@ -9,14 +9,12 @@ import pandas as pd
 from sklearn.metrics import average_precision_score, precision_recall_curve
 
 from lsg.baseline import StatisticalGate
-from lsg.constants import DEFAULT_RESULTS_DIR, DOMAIN_PERSONACHAT
+from lsg.constants import RESULTS_DIR
 from lsg.data import load_personachat, load_taskoriented
 from lsg.embeddings import encode
 from lsg.evaluate import compute_ece
 from lsg.model import LSGEnsemble
 from lsg.train import _build_splits
-
-RESULTS_DIR: str = os.environ.get("LSG_RESULTS_DIR", DEFAULT_RESULTS_DIR)
 
 LATENCY_MEMORY_SIZES = [10, 50, 100, 200, 500, 1_000]
 LSG_CONSTANT_LATENCY_MS: float = 0.7774

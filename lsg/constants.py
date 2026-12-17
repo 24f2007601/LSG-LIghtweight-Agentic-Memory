@@ -3,6 +3,8 @@ constants.py — Centralised configuration constants for LSG.
 All magic numbers and domain strings are defined here.
 """
 
+import os
+
 # ── Dataset ───────────────────────────────────────────────────────────────────
 MAX_SAMPLES_PER_DOMAIN: int = 2_000
 DOMAIN_TASKORIENTED: str = "taskoriented"
@@ -55,4 +57,5 @@ JUDGE_SEED: int = 42
 # ── Paths ─────────────────────────────────────────────────────────────────────
 EMB_CACHE_DIR: str = ".emb_cache"
 DEFAULT_RESULTS_DIR: str = "results2"
+RESULTS_DIR: str = os.environ.get("LSG_RESULTS_DIR", DEFAULT_RESULTS_DIR)
 ASSETS_DIR: str = "assets"

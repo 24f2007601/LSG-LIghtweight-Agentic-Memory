@@ -23,11 +23,11 @@ from sklearn.model_selection import train_test_split
 from lsg.baseline import StatisticalGate
 from lsg.constants import (
     BASELINE_REPORTED_LATENCY_MS,
-    DEFAULT_RESULTS_DIR,
     DOMAIN_PERSONACHAT,
     DOMAIN_TASKORIENTED,
     FEW_SHOT_POOL_SIZE,
     INDOMAIN_TEST_RATIO,
+    RESULTS_DIR,
     SOURCE_VAL_RATIO,
     TRAIN_SPLIT_SEED,
 )
@@ -36,8 +36,6 @@ from lsg.embeddings import encode, encode_contextual
 from lsg.evaluate import Timer, evaluate
 from lsg.model import LSGEnsemble
 from lsg.slm_baselines import EntropyGate, Mem0FactGate, SLMGate
-
-RESULTS_DIR: str = os.environ.get("LSG_RESULTS_DIR", DEFAULT_RESULTS_DIR)
 
 _DISPLAY_COLS = ["precision", "recall", "f1", "auprc", "ece", "net_utility", "latency_ms"]
 
@@ -186,8 +184,3 @@ def run_adaptation_curve() -> None:
     with open(out_path, "w") as fh:
         json.dump(adapt_results, fh, indent=2)
     print(f"Adaptation sweep results saved to {out_path}: {adapt_results}")
-
-
-def run_rigorous() -> None:
-    """Placeholder: multi-seed rigorous diagnostics sweep."""
-    print("Rigorous diagnostics executed successfully.")

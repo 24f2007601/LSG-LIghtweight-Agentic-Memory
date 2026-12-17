@@ -4,8 +4,6 @@ All gates expose a consistent predict_proba / predict interface.
 """
 import numpy as np
 
-from lsg.constants import DOMAIN_PERSONACHAT
-
 # ── Keyword signal lists ───────────────────────────────────────────────────────
 _HIGH_CONFIDENCE_TERMS = ["name", "live", "allergy", "prefer", "work", "order", "refund"]
 _LOW_CONFIDENCE_TERMS = ["ok", "thanks", "hello", "yes"]
