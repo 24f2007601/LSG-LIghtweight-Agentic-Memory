@@ -1,5 +1,12 @@
 """
-train.py — LSG training pipeline.
+train.py — LEGACY pipeline (superseded by lsg/revision.py).
+
+Kept for provenance only. Known defects fixed in the revision pipeline:
+simulated keyword-RNG "SLM/Mem0/Entropy" gates (no SLM inference was ever
+run), metadata features computed but never used, meta-learner fit on
+in-sample predictions, hard-coded/non-reconciled latencies, and figures
+hard-coded rather than generated from predictions. Do not use its outputs
+for the paper; run run_revision.py instead.
 Conditions: Statistical baseline, SLM/SOTA baselines, LSG single-turn, LSG multi-turn.
 All results serialised to RESULTS_DIR/all_results.json.
 """

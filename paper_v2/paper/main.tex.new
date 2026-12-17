@@ -1,0 +1,243 @@
+\documentclass[journal]{IEEEtran}
+\usepackage{amsmath,amsfonts}
+\usepackage{algorithmic}
+\usepackage{algorithm}
+\usepackage{array}
+\usepackage[caption=false,font=normalsize,labelfont=sf,textfont=sf]{subfig}
+\usepackage{textcomp}
+\usepackage{stfloats}
+\usepackage{url}
+\def\UrlBreaks{\do\/\do-\do.}
+\usepackage{verbatim}
+\usepackage{graphicx}
+\usepackage{cite}
+\usepackage{booktabs}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+
+\hyphenation{op-tical net-works semi-conduc-tor IEEE-Xplore}
+
+\begin{document}
+\raggedbottom
+
+\title{LSG: A Calibrated Lightweight Supervised Gate for\\Agentic Memory Write Decisions}
+
+\author{Prithibe~Majumder%
+\thanks{\raggedright P.~Majumder is an independent AI researcher (e-mail: majumderprithibe@gmail.com).}%
+}
+
+\markboth{Technical Report: Open Preprint, 2026}%
+{Majumder: LSG: Calibrated Lightweight Supervised Gate for Agentic Memory}
+
+\maketitle
+
+\begin{abstract}
+Write-time gating---deciding whether a dialogue turn should be committed to an LLM agent's long-term memory---is usually delegated to (i) similarity scans against the whole store, whose cost grows with store size, or (ii) an LLM call per turn, whose latency dominates streaming agents. We present LSG, a supervised gate that predicts \emph{worth-storing} directly from a frozen 384-d Sentence-BERT embedding of the current turn (optionally recency-pooled with history), five dialogue-metadata features, and a second-stage logistic-regression meta-learner over three base classifiers (logistic regression, XGBoost, MLP), trained leakage-safely on out-of-fold predictions with a single post-hoc calibration stage. Labels are documented \emph{silver} labels produced by transparent rules with a seeded noise-injection step (Appendix~A); no human or LLM-judge annotation is claimed. On zero-shot transfer from Bitext customer support to held-out PersonaChat ($N = @@NTEST@@$ turns, STORE prevalence $@@PREV@@$), LSG attains AUPRC $@@AUPRC_LSG@@$ [95\% CI @@CI_LSG@@], a lift of $@@LIFT@@$ over the prevalence (random-ranker) baseline and within bootstrap noise of the strongest supervised baseline (TF-IDF+LR, AUPRC $@@AUPRC_TFIDF@@$); absolute discrimination is weak for every model tested, and we report it as such. Measured end-to-end batch-1 CPU latency is $@@E2E@@$~ms/turn (median, encoder included; classifier alone $@@CLF@@$~ms), versus $@@EXACT10K@@$~ms for an exact cosine scan at $N = 10{,}000$ and $@@HNSW10K@@$~ms for FAISS-HNSW at recall@10 $@@HNSWREC@@$. Calibration fitted on the source domain does not transfer zero-shot (ECE $@@ECE_RAW_TGT@@$ uncalibrated $\rightarrow$ $@@ECE_PLATT_TGT@@$ Platt on target, vs.\ $@@ECE_PLATT_SRC@@$ on held-out source), which we quantify rather than claim away. LSG does not replace fact extraction or deduplication downstream; it is a cheap, store-size-independent \emph{first} gate before them.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Agentic memory, write-time gating, LLM agents, cost-sensitive classification, edge inference, probability calibration, stacked generalization.
+\end{IEEEkeywords}
+
+\section{Introduction}
+\IEEEPARstart{L}{ong-horizon} conversational agents must maintain persistent state across hundreds of turns to preserve user preferences, task parameters, and entity relationships~\cite{packer2023memgpt,chhikara2025mem0,xu2025amem,park2023generative}. In retrieval-augmented architectures, long-term utility depends on the write-time ingestion policy. An unselective gate writes ephemeral chit-chat into durable storage, inflating the index and injecting noisy distractors into downstream prompts. An overly strict gate misses critical constraints, causing permanent context loss. These errors are asymmetric: forgetting a durable user fact (false negative) is typically costlier than storing one junk turn (false positive), a point our cost-sensitive evaluation makes explicit.
+
+Two clarifications frame this paper. First, the task is \emph{worth-storing prediction}, not novelty filtering. Novelty and memorability differ: a novel joke is new but worthless; a repeated allergy statement is redundant but critical (it should update downstream, not be ignored). STORE therefore means ``contains durable, future-useful information regardless of redundancy''; deduplication and update are downstream of the gate and out of scope. Second, production stores are not queried by brute-force scan: systems such as Mem0~\cite{chhikara2025mem0}, Letta/MemGPT~\cite{packer2023memgpt}, and Zep~\cite{rasmussen2025zep} use approximate nearest-neighbour (ANN) indexes. We therefore compare against both exact scan and a FAISS-HNSW index at matched recall, and claim only what survives that comparison: the gate does not consult the store at all, so its decision cost is independent of $N$ and it incurs no index-build cost at write time~\cite{malkov2020hnsw}.
+
+Prompting an LLM per turn is the expensive alternative. Hosted-LLM round trips typically take hundreds of milliseconds to seconds; even a local sub-1B SLM generating a short classification is far slower per turn than a shallow classifier. Earlier drafts of this work reported ``simulated SLM'' latencies and keyword-proxy scores as if they were measurements; no SLM inference was run in this repository, those rows are withdrawn, and every latency and score below is measured from saved predictions of a real implementation.
+
+We design \textbf{LSG (Lightweight Supervised Gate)}\footnote{Code, prediction files, and the labelling codebook are available at \url{https://github.com/24f2007601/LSG-LIghtweight-Agentic-Memory}}, a write gate combining frozen Sentence-BERT~\cite{reimers2019sentence} embeddings, optional normalised history pooling, five metadata features, and a leakage-safe stacked ensemble with one post-hoc calibration stage (Platt, isotonic, and temperature scaling compared).
+
+Our contributions are:
+\begin{itemize}
+    \item \textbf{Task and labelling protocol:} a formalisation of worth-storing prediction with a fully documented silver-labelling protocol (rules, correction stage, seeded noise, per-stage agreement, and a 300-item human-audit sheet), for Bitext$\rightarrow$PersonaChat zero-shot transfer. Prior memory systems evaluate extraction or QA end-to-end but do not isolate the write-gate decision.
+    \item \textbf{Architecture:} a leakage-safe stacked ensemble (meta-learner trained on out-of-fold base predictions) with a \emph{single} post-hoc calibration stage, compared across Platt/isotonic/temperature variants and across source- vs.\ target-domain calibration data.
+    \item \textbf{Efficiency analysis:} measured end-to-end batch-1 latency (encoder included, median and p95) against exact and ANN cosine gates as store size grows, with classifier-only cost separated from encoder cost.
+    \item \textbf{Operating-point analysis:} precision/recall/write-rate trade-offs at validation-chosen and matched operating points, with bootstrap confidence intervals, paired tests, MCC, and a false-negative:false-positive cost sweep---resolving the degenerate pass-through $F_1$ artefact that flatters unselective gates.
+\end{itemize}
+
+\section{Related Work}
+
+\subsection{Memory Architectures}
+MemGPT/Letta~\cite{packer2023memgpt} manages tiered memory via LLM function calling; Generative Agents~\cite{park2023generative} store episodic reflections; MemoryBank~\cite{zhong2024memorybank} maintains persona memory with a forgetting curve. CoALA~\cite{sumers2023coala} taxonomises these designs. None isolates a cheap supervised write gate; memory admission is typically an LLM call or an embedding-similarity heuristic inside the framework.
+
+\subsection{Production Fact-Extraction and Knowledge-Graph Systems}
+Mem0~\cite{chhikara2025mem0} extracts facts with an LLM and stores them (with ADD/UPDATE/DELETE operations) in vector/graph stores, reporting LoCoMo QA gains at lower token cost than full-conversation baselines. A-MEM~\cite{xu2025amem} builds interconnected notes with keywords/links that evolve. Zep~\cite{rasmussen2025zep} maintains a temporal knowledge graph. These systems \emph{extract and organise} after admission; LSG is positioned before extraction as an admission filter, not a replacement for it.
+
+\subsection{Benchmarks}
+LoCoMo~\cite{maharana2024locomo} and LongMemEval~\cite{wu2025longmemeval} evaluate long-term memory through downstream QA. Turn-level gate accuracy is a proxy for, not a substitute for, downstream utility; we state this as a limitation and do not claim QA improvements.
+
+\subsection{Calibration and Stacking}
+Stacked generalization~\cite{wolpert1992stacked} trains a meta-learner on out-of-fold base predictions. Platt scaling~\cite{platt1999probabilistic}, isotonic regression, and temperature scaling~\cite{guo2017calibration} are post-hoc calibrators; Niculescu-Mizil and Caruana~\cite{niculescu2005predicting} show isotonic regression wins with more calibration data and Platt scaling with scarce data. ECE~\cite{kumar2019verified} is sensitive to binning, so we report bin occupancy alongside reliability diagrams. A Platt map is monotone: it cannot remove a non-monotonic ranking artefact, and applying calibration per-base \emph{and} at the meta level (as in earlier drafts) is redundant and, if the meta-learner sees in-fold predictions, leaky. Our protocol (Section~IV) applies it once.
+
+\section{Problem Formulation}
+Let a dialogue session be a turn stream $\{x_1,\dots,x_T\}$. At step $t$ the gate observes $x_t$ and history $\mathcal{H}_t=\{x_{t-K},\dots,x_{t-1}\}$ and outputs $\hat{y}_t\in\{0,1\}$: STORE (commit to long-term memory) or IGNORE (discard). STORE means the turn contains durable, future-useful information---preference, personal fact, entity attribute, or task state---regardless of redundancy. Deduplication/update of redundant-but-important turns is downstream and out of scope.
+
+\subsection{Evaluation Criteria}
+We report, for every model: test prevalence (the random-ranker AUPRC baseline~\cite{saito2015pr}); precision, recall, $F_1$, MCC, balanced accuracy, and write rate at a threshold chosen on a validation split by maximising $F_2$ (recall-weighted, since forgetting is costlier than bloat); $F_1$ at fixed recall 0.85 and fixed precision 0.70 read off the PR curve; AUPRC and ROC-AUC with 95\% bootstrap CIs; ECE (10 equal-width bins, occupancy reported) and Brier score/log-loss before and after calibration; and measured end-to-end per-turn latency (median/p95, batch=1, hardware stated).matched-operating-point analysis replaces any single $F_1$ headline, because an always-store gate achieves deceptively high $F_1$ at prevalence $\approx$0.53.
+
+The earlier scalar ``Utility $=$ Precision $-\lambda\cdot$WriteRate'' is withdrawn: it never penalises false negatives, so a gate that forgets 80\% of storable turns scored best under it. We instead use a cost-sensitive utility per 1,000 turns,
+\begin{equation}
+    U = \mathrm{TP} - c_{FP}\cdot\mathrm{FP} - c_{FN}\cdot\mathrm{FN},
+\end{equation}
+reported across $c_{FN}/c_{FP}\in\{1,2,5,10\}$ (with $c_{FP}=1$) at the validation-chosen threshold.
+
+\section{The LSG Architecture}
+
+\subsection{Contextual Encoding and Metadata}
+LSG encodes turns with frozen \texttt{sentence-transformers/all-MiniLM-L6-v2} (384-d)~\cite{reimers2019sentence}. The primary model uses the current turn only. As a variant we compare \emph{normalised} recency pooling,
+\begin{equation}
+    \mathbf{h}_t = \frac{\sum_{k=0}^{K}\gamma^k\,\mathrm{SBERT}(x_{t-k})}{\sum_{k=0}^{K}\gamma^k},
+    \qquad \gamma\in\{0.5,0.7,0.9,1.0\},\ K\in\{0,1,2,4\},
+\end{equation}
+against concatenation/difference features $[\mathrm{SBERT}(x_t)\,\|\,\mathrm{SBERT}(x_{t-1})\,\|\,\mathrm{SBERT}(x_t)-\mathrm{SBERT}(x_{t-1})]$ (Table~\ref{tab:ablations}). Pooling is over preceding dataset rows of the same domain; neither source dataset ships conversation IDs, so this is a row-order proxy and is ablated, not assumed. In streaming deployment each turn is encoded once on arrival and history embeddings are reused, so the marginal encoding cost per new turn is one sentence regardless of $K$.
+
+Five metadata features $\mathbf{m}_t$ are appended: binary speaker role; word length normalised by 20 and clipped to $[0,1]$; question marker (`?' present); first-person pronoun density (count of \{I, me, my, mine, we, our, us\} clipped at 5, normalised); and \texttt{has\_entity}, a regex detector for capitalised multiword proper nouns or slot tokens $\{\{\dots\}\}$---\emph{not} a neural NER model, so it adds negligible latency. Continuous features are standardised with a scaler fit on the training split only (the LR/MLP pipelines include this scaler; XGBoost uses raw features). Earlier drafts claimed these features in the model while the training code did not use them; the revision pipeline uses them and ablates them as a block and per-feature.
+
+\subsection{Leakage-Safe Stacking with One Calibration Stage}
+Base learners are $L_2$-regularised logistic regression ($C=0.5$, class-balanced), XGBoost~\cite{chen2016xgboost} (300 trees, depth 5, $\eta=0.05$, subsample/colsample 0.8), and an MLP (256--64 ReLU, $\alpha=10^{-3}$, early stopping). The protocol is:
+\begin{enumerate}
+    \item 5-fold cross-validation on the source training split produces \emph{out-of-fold} base probabilities for every training turn.
+    \item The meta-logistic-regression is trained on those OOF probabilities only (Wolpert stacking~\cite{wolpert1992stacked}); bases are then refit on all training data.
+    \item One post-hoc calibrator is fit on a dedicated 400-turn source calibration split (or, as a labelled variant, on a 200-turn target pool): Platt scaling $p = 1/(1+\exp(A\cdot\mathrm{logit}(\hat p)+B))$ on the meta-learner logit, isotonic regression, or temperature scaling~\cite{guo2017calibration,niculescu2005predicting}.
+    \item The target test split is touched only for evaluation. Thresholds are chosen on the source calibration split (maximising $F_2$), never on test.
+\end{enumerate}
+Calibrating each base \emph{and} the stack---and training the meta-learner on in-sample predictions, as earlier drafts did---both double-applies calibration and leaks; both are removed here and in \texttt{lsg/model.py}.
+
+\subsection{Domain Adaptation (Evaluated)}
+An earlier draft proposed an untested $389\times389$ affine adapter fit by few-shot gradient descent on $\le$100 samples; with $\approx$151k parameters that is not identifiable and it is deleted. Instead we evaluate CORAL~\cite{sun2016coral}: source-train features are whitened by the source covariance and recoloured by the (shrunk) covariance of $N\in\{25,50,100,200\}$ \emph{unlabeled} target-pool samples, and an LR head is retrained (Table~\ref{tab:coral}).
+
+\input{tables/main_results.tex}
+
+\section{Experimental Evaluation}
+
+\subsection{Experimental Setup}
+Source: Bitext customer support~\cite{bitext2022} (2,000 rows), split stratified (seed 42) into train 1,200 / calibration 400 / source-test 400. Target: PersonaChat~\cite{zhang2018personachat} (2,000 rows), split into a 200-turn adaptation/calibration pool and a held-out test set of $N=@@NTEST@@$ turns (prevalence $@@PREV@@$), used zero-shot except for the explicitly labelled target-pool calibration and CORAL variants, which never touch test labels. PersonaChat's \texttt{personality} statements are labelled STORE by construction; Bitext paired responses are labelled IGNORE by construction (Appendix~A---these are labelling-function assumptions, disclosed).
+
+\textbf{Label provenance (corrected).} Labels are silver labels from (1) transparent regex rules and (2) deterministic correction rules plus 3\% seeded random flips simulating annotation noise. No human annotated the benchmark and no LLM judge was invoked; the previously reported ``LLM-as-a-Judge $\kappa=0.84$'' is withdrawn. Recomputed stage-1-vs-silver agreement is $\kappa=@@KAPPA@@$ overall ($@@KAPPA_SRC@@$ Bitext, $@@KAPPA_TGT@@$ PersonaChat), i.e.\ a rule-edit distance, not inter-annotator agreement. A 300-item human-audit sheet with the codebook (Appendix~A) is released; human $\kappa$ is future work and a precondition for stronger label claims~\cite{zheng2023judging}.
+
+\textbf{Baselines (all real, all from the same prediction files).} Always-store/random-at-prevalence anchors; the streaming cosine-novelty gate (exact scan); TF-IDF (1--2 grams) + LR; SBERT-only LR; each base learner solo; and LSG variants. Simulated keyword-RNG ``SLM'', ``Mem0FactGate'', and ``EntropyGate'' proxies from earlier drafts are removed entirely: they were never SLM inference. @@BERT_SENTENCE@@
+
+\textbf{Reproducibility.} Encoder \texttt{sentence-transformers/all-MiniLM-L6-v2}; LR $C=0.5$ balanced; XGBoost/MLP hyperparameters in Section~IV; meta-LR $C=1$; TF-IDF max 5,000 features, sublinear; seed 42 throughout; latency on @@HARDWARE@@, single thread, batch=1, warmup $\ge$20--100, median/p95 over $\ge$200 repetitions, \texttt{time.perf_counter()}. Tables and Figs.~\ref{fig:pareto}--\ref{fig:calibration} are regenerated by \texttt{run\_revision.py} from one saved prediction set (\texttt{results2/revision/revision\_predictions.npz}).
+
+\subsection{Main Results}
+Table~\ref{tab:main_results} is the headline comparison. Three honest observations dominate. First, \emph{absolute discrimination is weak for every model}: with prevalence $@@PREV@@$, a random ranker scores AUPRC $@@PREV@@$, and LSG's $@@AUPRC_LSG@@$ is a lift of only $@@LIFT@@$ (ROC-AUC $@@AUC_LSG@@$ vs.\ 0.5 chance). Differences among the supervised models ($@@AUPRC_LSG@@$ LSG vs.\ $@@AUPRC_TFIDF@@$ TF-IDF+LR vs.\ $@@AUPRC_BESTSOLO@@$ best solo) are within bootstrap noise (CIs in Table~\ref{tab:main_results}); paired bootstrap differences are @@PAIRED@@. The contribution is therefore cost and store-size independence at parity ranking, not superior accuracy. Second, the cosine gate's superficially competitive $F_1$ comes from writing $@@COS_WR@@$ of turns at recall $@@COS_REC@@$; at matched precision its $F_1@P_{.70}$ collapses to $@@COS_F1P70@@$ versus LSG's $@@LSG_F1P70@@$, and its ranking (AUPRC $@@AUPRC_COS@@$, ROC-AUC $@@AUC_COS@@$) is at/below chance. Third, at the validation-chosen $F_2$ threshold LSG still writes $@@LSG_WR@@$ of turns (precision $@@LSG_P@@$, recall $@@LSG_R@@$): it does \emph{not} eliminate bloat at that operating point, and we do not claim otherwise. Selecting a write-rate budget (e.g.\ $\le$30\%) moves along the same PR curve at a precision/recall cost quantified by $F_1@P_{.70}$/$F_1@R_{.85}$; deployers should choose the operating point from their $c_{FN}/c_{FP}$ ratio using the utility sweep in the supplementary results.
+
+Cost-sensitive utility (Eq.~1) reverses the earlier draft's ranking artefact: under $c_{FN}/c_{FP}\in\{1,2,5,10\}$ a high-precision/low-recall gate is penalised for every forgotten storable turn (@@UTILITY_TXT@@). No single $\lambda$ is advocated.
+
+@@MULTITURN_TXT@@
+
+\input{tables/calibration.tex}
+\subsection{Calibration Does Not Transfer Zero-Shot}
+Table~\ref{tab:calibration} is the calibration finding, stated plainly because earlier drafts claimed the opposite of their own numbers. On held-out \emph{source} data, post-hoc calibration behaves as expected (ECE $@@ECE_RAW_SRC@@\rightarrow@@ECE_PLATT_SRC@@$ for Platt). Zero-shot on PersonaChat, the uncalibrated stack is badly miscalibrated (ECE $@@ECE_RAW_TGT@@$) and source-fitted Platt/isotonic/temperature scaling barely helps ($@@ECE_PLATT_TGT@@$/$@@ECE_ISO_TGT@@$/$@@ECE_TEMP_TGT@@$): calibration is a property of the deployment distribution, and covariate shift between customer-support and persona dialogue breaks the source-fitted map while preserving ranking (AUPRC is unchanged by monotone calibrators). Fitting Platt scaling on the 200-turn \emph{target pool} instead reduces target ECE to $@@ECE_PLATT_TGT200@@$---the actionable prescription is a small labelled target calibration set, periodically refreshed, not a larger source calibration set. Fig.~\ref{fig:calibration} shows reliability with bin occupancy (identical bins before/after); empty middle bins on target are themselves evidence of the shift~\cite{kumar2019verified}.
+
+\input{tables/ablations.tex}
+\subsection{Ablations}
+Table~\ref{tab:ablations} (LR heads; stacking on/off in Table~\ref{tab:main_results}) reports: pooling width $K$ and decay $\gamma$ (normalised pooling does not beat current-turn-only zero-shot---$@@ABL_K@@$); concatenation/difference features vs.\ pooling ($@@ABL_CONCAT@@$); metadata block and per-feature drops ($@@ABL_META@@$). The multi-turn variant's near-pass-through operating point (Table~\ref{tab:main_results}) is consistent with pooling under shift pushing scores positive; we retain single-turn as the primary configuration and report pooling as a negative/neutral result rather than a contribution.
+
+\input{tables/latency_scaling.tex}
+\subsection{Latency: End-to-End and vs.\ ANN}
+Table~\ref{tab:latency_scaling} and Fig.~\ref{fig:pareto} use one measurement protocol. The honest headline is: classifier-only cost is $@@CLF@@$~ms, but the encoder dominates---end-to-end LSG is $@@E2E@@$~ms/turn median (p95 $@@E2E_P95@@$~ms; encoder $@@ENC@@$~ms, metadata $@@META@@$~ms), so ``sub-millisecond end-to-end'' is \emph{not} claimed. What survives comparison: (i) the gate's marginal cost is independent of store size $N$ (exact scan reaches $@@EXACT10K@@$~ms at $N=10{,}000$; FAISS-HNSW $@@HNSW10K@@$~ms at recall@10 $@@HNSWREC@@$), so at large $N$ LSG-vs-exact-scan parity includes avoiding the scan entirely (\emph{no retrieval at write time}), and (ii) unlike ANN approaches it builds no index and stores no extra vectors for gating. TF-IDF+LR's classifier stage ($@@TFIDF_LAT@@$~ms, no encoder) is the cheapest end-to-end option and its ranking is within noise of LSG's---for deployments where that holds on their domain, it is a legitimate choice; LSG's case rests on dense-feature ranking and calibration behaviour, measured here, not on a 500$\times$ claim, which is withdrawn.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{figures/pareto_frontier.png}
+\caption{AUPRC (PersonaChat target test, 95\% bootstrap CI) vs.\ measured end-to-end batch-1 latency. Generated from the same predictions as Table~\ref{tab:main_results}; dashed line = random ranker (prevalence). No simulated SLM points are plotted.}
+\label{fig:pareto}
+\end{figure}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{figures/calibration_curve.png}
+\caption{Reliability diagrams (10 equal-width bins, identical before/after) with bin counts, zero-shot on PersonaChat. Source-fitted Platt scaling preserves ranking but does not fix target calibration (Table~\ref{tab:calibration}).}
+\label{fig:calibration}
+\end{figure}
+
+\input{tables/coral.tex}
+\subsection{Domain Adaptation}
+CORAL results (Table~\ref{tab:coral}) are $@@CORAL_TXT@@$. With $N\le200$ unlabeled target samples and 389-d features, covariance recolouring is high-variance; we report the curve as measured and do not recommend CORAL here over collecting a small labelled target calibration set (Section~V-C), which dominates it in our experiments.
+
+\section{Limitations and Future Work}
+This study has clear boundaries. (1) \emph{Turn-level gating only}: facts spanning turns, and span/fact-level extraction, are downstream (Mem0/A-MEM/Zep-style) and unevaluated here. (2) \emph{No downstream QA evaluation}: we do not plug the gate into LoCoMo~\cite{maharana2024locomo} or LongMemEval~\cite{wu2025longmemeval}; gate AUPRC is a proxy and the conclusion is scoped accordingly. (3) \emph{Silver labels}: labels derive from disclosed rules over Bitext/PersonaChat construction assumptions (persona$\rightarrow$STORE, agent-response$\rightarrow$IGNORE); the 300-item human audit is released but not yet annotated, so all scores are relative to the silver labelling function. (4) \emph{Weak absolute discrimination}: every model is near chance-to-weak (lift $@@LIFT@@$ over prevalence); worth-storing from a single turn's surface embedding may be intrinsically limited, and context beyond the row-order proxy (true conversation structure) is untested. (5) \emph{Calibration transfer}: source-fitted calibration does not transfer; target-pool calibration needs ongoing labelled data. (6) \emph{Single encoder}: all dense features use one 384-d checkpoint. (7) \emph{Privacy and retention}: a write gate decides what about a user is retained long-term. Deployment requires consent, retention/deletion policy, and handling of sensitive disclosures (the allergy example above is exactly the kind of turn a gate must store \emph{and} protect); none of that is evaluated here and it belongs in any production design. (8) @@LIMIT_BERT@@
+
+\section{Conclusion}
+The defensible version of this work is narrower and, we argue, more useful than the original claims. A leakage-safe stacked classifier over frozen embeddings and dialogue metadata matches TF-IDF+LR and solo baselines in ranking quality (all weak in absolute terms against silver labels at 52.7\% prevalence), at a measured $@@E2E@@$~ms end-to-end cost dominated by encoding, with decision cost independent of store size and no write-time retrieval---a cheap first gate before extraction/deduplication, not a memory system. Calibration fitted on the source domain does not transfer zero-shot; a 200-turn target calibration set does most of the repair. Claims of sub-millisecond end-to-end latency, simulated-SLM parity, bloat elimination, and human-verified gold labels from earlier drafts are withdrawn. Future work: human-audited labels, true conversation-structured context, downstream LoCoMo/LongMemEval evaluation, and target-domain calibration maintenance.
+
+\appendix
+\section{Labelling Codebook (summary)}
+Full protocol: supplementary \texttt{APPENDIX\_labelling.md} and code in \texttt{lsg/data.py}, \texttt{lsg/llm\_judge.py}. Stage 1 regex rules label phatic/question full-matches IGNORE; persona patterns (\texttt{i am/have/like/live/...}), slot tokens, support keywords, and capitalised proper nouns STORE; the rest IGNORE. Bitext responses are IGNORE by construction; PersonaChat persona statements are STORE by construction. Stage 2 applies substring corrections (\texttt{someday}, \texttt{thinking about} $\rightarrow$ IGNORE; \texttt{allergy}, \texttt{my name is} $\rightarrow$ STORE) and seeded 3\% flips. Positive examples: ``I have a severe peanut allergy'', ``I live in \dots''; negative: ``OK, thanks!'', ``Do you have any pets?'', ``someday I'd like to \dots''. A frozen LLM-judge prompt template is provided for a future judge run (model/version/temperature to be frozen and audited against two humans on $\ge$300 items before any ``gold'' claim)~\cite{zheng2023judging}.
+
+\section*{Acknowledgment}
+Code, splits, prediction files, audit sheet, and regenerating scripts accompany this preprint.
+
+\begin{thebibliography}{25}
+
+\bibitem{packer2023memgpt}
+C.~Packer \emph{et al.}, ``MemGPT: Towards {LLMs} as operating systems,'' \emph{arXiv:2310.08560}, 2023.
+
+\bibitem{chhikara2025mem0}
+P.~Chhikara \emph{et al.}, ``Mem0: Building production-ready {AI} agents with scalable long-term memory,'' in \emph{ECAI}, 2025 (arXiv:2504.19413).
+
+\bibitem{xu2025amem}
+W.~Xu \emph{et al.}, ``A-MEM: Agentic memory for {LLM} agents,'' \emph{arXiv:2502.12110}, 2025.
+
+\bibitem{rasmussen2025zep}
+D.~Rasmussen \emph{et al.}, ``Zep: A temporal knowledge graph architecture for agent memory,'' \emph{arXiv:2501.13956}, 2025.
+
+\bibitem{zhong2024memorybank}
+W.~Zhong \emph{et al.}, ``MemoryBank: Enhancing large language models with long-term memory,'' \emph{arXiv:2305.10250}, AAAI 2024.
+
+\bibitem{sumers2023coala}
+T.~R. Sumers, S.~Yao, K.~Narasimhan, and T.~L. Griffiths, ``Cognitive architectures for language agents (CoALA),'' \emph{arXiv:2309.02427}, 2023.
+
+\bibitem{maharana2024locomo}
+A.~Maharana \emph{et al.}, ``Evaluating very long-term conversational memory of {LLM} agents,'' in \emph{ACL}, 2024 (arXiv:2402.17753).
+
+\bibitem{wu2025longmemeval}
+D.~Wu \emph{et al.}, ``LongMemEval: Benchmarking chat assistants on long-term interactive memory,'' \emph{arXiv:2410.10813}, 2025.
+
+\bibitem{malkov2020hnsw}
+Yu.~A. Malkov and D.~A. Yashunin, ``Efficient and robust approximate nearest neighbor search using hierarchical navigable small world graphs,'' \emph{IEEE TPAMI}, 2020 (arXiv:1603.09320).
+
+\bibitem{park2023generative}
+J.~S. Park \emph{et al.}, ``Generative agents: Interactive simulacra of human behavior,'' in \emph{UIST}, 2023.
+
+\bibitem{reimers2019sentence}
+N.~Reimers and I.~Gurevych, ``Sentence-BERT: Sentence embeddings using Siamese {BERT}-networks,'' in \emph{EMNLP}, 2019, pp. 3982--3992.
+
+\bibitem{chen2016xgboost}
+T.~Chen and C.~Guestrin, ``XGBoost: A scalable tree boosting system,'' in \emph{KDD}, 2016, pp. 785--794.
+
+\bibitem{guo2017calibration}
+C.~Guo, G.~Pleiss, Y.~Sun, and K.~Q. Weinberger, ``On calibration of modern neural networks,'' in \emph{ICML}, 2017, pp. 1321--1330.
+
+\bibitem{platt1999probabilistic}
+J.~C. Platt, ``Probabilistic outputs for support vector machines and comparisons to regularized likelihood methods,'' \emph{Advances in Large Margin Classifiers}, vol.~10, pp. 61--74, 1999.
+
+\bibitem{wolpert1992stacked}
+D.~H. Wolpert, ``Stacked generalization,'' \emph{Neural Networks}, vol.~5, no.~2, pp. 241--259, 1992.
+
+\bibitem{niculescu2005predicting}
+A.~Niculescu-Mizil and R.~Caruana, ``Predicting good probabilities with supervised learning,'' in \emph{ICML}, 2005.
+
+\bibitem{kumar2019verified}
+A.~Kumar, P.~Liang, and T.~Ma, ``Verified uncertainty calibration,'' in \emph{NeurIPS}, 2019 (arXiv:1904.01685).
+
+\bibitem{saito2015pr}
+T.~Saito and M.~Rehmsmeier, ``The precision-recall plot is more informative than the ROC plot when evaluating binary classifiers on imbalanced datasets,'' \emph{PLOS ONE}, vol.~10, no.~3, e0118432, 2015.
+
+\bibitem{zheng2023judging}
+L.~Zheng \emph{et al.}, ``Judging {LLM}-as-a-judge with {MT-Bench} and chatbot arena,'' in \emph{NeurIPS}, 2023 (arXiv:2306.05685).
+
+\bibitem{sun2016coral}
+B.~Sun and K.~Saenko, ``Return of frustratingly easy domain adaptation'' (CORAL), in \emph{AAAI}, 2016 (arXiv:1607.01719).
+
+\bibitem{zhang2018personachat}
+S.~Zhang \emph{et al.}, ``Personalizing dialogue agents: I have a dog, do you have pets too?'' in \emph{ACL}, 2018, pp. 2204--2213.
+
+\bibitem{bitext2022}
+Bitext, ``Customer support {LLM} chatbot training dataset,'' Hugging Face, 2022.
+
+\end{thebibliography}
+
+\end{document}

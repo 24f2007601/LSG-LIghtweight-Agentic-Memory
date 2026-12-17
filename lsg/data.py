@@ -1,6 +1,6 @@
 """
-data.py — Dataset loading, heuristic labelling, LLM-as-a-Judge gold labels,
-and metadata feature extraction.
+data.py — Dataset loading, heuristic labelling, rule-refined SILVER labels
+(not human gold labels; see lsg/llm_judge.py), and metadata features.
 """
 import re
 

@@ -45,8 +45,15 @@ def simulate_llm_judge_annotations(
     seed: int = JUDGE_SEED,
 ) -> np.ndarray:
     """
-    Produce gold-standard intent labels by refining regex heuristics with
-    correction rules and injecting realistic human-disagreement noise.
+    Produce SILVER labels by refining regex heuristics with correction
+    rules and injecting 3% seeded random flips.
+
+    These labels are NOT human gold labels and NOT produced by an LLM
+    judge: no LLM was invoked and no human annotated the benchmark.
+    JUDGE_PROMPT_TEMPLATE below is provided for a future real judge run
+    and for the human audit (results2/revision/human_audit_300.csv).
+    Agreement between the regex stage and these silver labels must not
+    be reported as inter-annotator Cohen's kappa.
     """
     rng = np.random.default_rng(seed=seed)
     gold = np.array([

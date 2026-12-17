@@ -143,15 +143,34 @@ class LSGEnsemble:
 
     # ── Public API ─────────────────────────────────────────────────────────────
     def fit(self, X: np.ndarray, y: np.ndarray, domains: np.ndarray) -> "LSGEnsemble":
-        """Train base learners + meta-learner. Optionally fit DomainAdapter."""
+        """Train base learners + meta-learner. Optionally fit DomainAdapter.
+
+        The meta-learner is trained on OUT-OF-FOLD base probabilities
+        (Wolpert stacking): each fold's probabilities are produced by base
+        clones that never saw that fold, preventing the in-sample leakage
+        of fitting the meta-learner on training predictions. Bases are
+        then refit on all data for prediction. NOTE: for the revised paper
+        experiments, prefer lsg/revision.LeakageSafeStack, which applies a
+        single post-hoc calibration stage after meta-learning instead of
+        calibrating each base beforehand (double calibration).
+        """
+        from sklearn.base import clone
+        from sklearn.model_selection import StratifiedKFold
+
         X_np, y_np, d_np = np.asarray(X), np.asarray(y), np.asarray(domains)
         if self.use_adapter:
             self.adapter = DomainAdapter(X_np.shape[1]).fit(X_np, d_np)
         X_a = self._adapt(X_np, d_np)
+        skf = StratifiedKFold(3, shuffle=True, random_state=42)
+        oof = np.zeros((len(y_np), 3))
+        for tr_idx, va_idx in skf.split(X_a, y_np):
+            for k, base in enumerate((self.lr, self.xgb, self.mlp)):
+                m = clone(base).fit(X_a[tr_idx], y_np[tr_idx])
+                oof[va_idx, k] = m.predict_proba(X_a[va_idx])[:, 1]
+        self.meta.fit(oof, y_np)
         self.lr.fit(X_a, y_np)
         self.xgb.fit(X_a, y_np)
         self.mlp.fit(X_a, y_np)
-        self.meta.fit(self._base_proba_matrix(X_a), y_np)
         self.threshold = 0.5
         return self
 
