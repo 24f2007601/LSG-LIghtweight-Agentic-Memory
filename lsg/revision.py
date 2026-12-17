@@ -744,7 +744,7 @@ def write_tables(payload, preds):
     lines = [r"\begin{table}[!t]", r"\centering",
              r"\caption{Per-query store-lookup latency vs store size $N$ (median over 200 queries, "
              r"384-d unit vectors). The gate itself does not consult the store; exact/ANN rows "
-             r"show what a retrieval-based gate would pay. HNSW recall@10 vs exact.",
+             r"show what a retrieval-based gate would pay. HNSW recall@10 vs exact.}",
              r"\label{tab:latency_scaling}", r"\begin{tabular}{@{}rcccc@{}}", r"\toprule",
              r"\textbf{$N$} & \textbf{Exact scan} & \textbf{FAISS-HNSW} & \textbf{HNSW recall@10} & \textbf{LSG clf. (indep.\ of $N$)} \\",
              r"\midrule"]
