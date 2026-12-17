@@ -53,7 +53,7 @@ def main():
     paired_txt = "; ".join(paired_parts)
     _d = P["paired_bootstrap"]["TF-IDF + LR"]
     paired_tfidf_txt = (f"LSG$-$TF-IDF {_d['mean_diff_lsg_minus_other']:+.3f} "
-                        f"[{_d['ci95'][0]:+.3f}, {_d['ci95'][1]:+.3f}])")
+                        f"[{_d['ci95'][0]:+.3f}, {_d['ci95'][1]:+.3f}]")
     # multi-turn vs single-turn paired diff, recomputed (seeded) from predictions
     _z = np.load(os.path.join(BASE, "results2", "revision", "revision_predictions.npz")) \
         if os.path.exists(os.path.join(BASE, "results2", "revision", "revision_predictions.npz")) else None

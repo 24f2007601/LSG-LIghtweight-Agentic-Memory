@@ -681,7 +681,7 @@ def write_tables(payload, preds):
                  r"Precision/recall/F1/write-rate at the $F_2$-optimal threshold chosen on the "
                  r"source-domain calibration split (never on test); ECE/Brier at probabilities "
                  r"as emitted. AUPRC 95\% CIs by bootstrap. Latency = measured end-to-end "
-                 r"batch-1 median (encoder included) where measured; --- = not applicable.")
+                 r"batch-1 median (encoder included) where measured; --- = not applicable.}")
     lines.append(r"\label{tab:main_results}")
     lines.append(r"\resizebox{\textwidth}{!}{%")
     lines.append(r"\begin{tabular}{@{}llccccccccccc@{}}")
@@ -698,13 +698,13 @@ def write_tables(payload, preds):
             continue
         lat = f"{m['latency_ms']:.3f}" if "latency_ms" in m else "---"
         lo, hi = m["auprc_ci95"]
-        bold = r"\textbf{" if name.startswith("LSG") else ""
+        disp = rf"\textbf{{{name}}}" if name.startswith("LSG") else name
         lines.append(
-            rf"{bold}{name} & {par} & {_fmt(m['precision'])} & {_fmt(m['recall'])} & "
+            rf"{disp} & {par} & {_fmt(m['precision'])} & {_fmt(m['recall'])} & "
             rf"{_fmt(m['f1'])} & {_fmt(m['f1_at_r85'])} & {_fmt(m['f1_at_p70'])} & "
             rf"{_fmt(m['mcc'])} & {_fmt(m['write_rate'])} & "
             rf"{_fmt(m['auprc'])} [{lo:.3f},{hi:.3f}] & {_fmt(m['roc_auc'])} & "
-            rf"{_fmt(m['ece'])} & {lat} \\" + (r"}" if bold else ""))
+            rf"{_fmt(m['ece'])} & {lat} \\")
     lines.append(r"\bottomrule")
     lines.append(r"\end{tabular}%")
     lines.append(r"}")
