@@ -49,6 +49,21 @@ def main():
             f"LSG$-${other} {d['mean_diff_lsg_minus_other']:+.3f} "
             f"[{lo:+.3f}, {hi:+.3f}]")
     paired_txt = "; ".join(paired_parts)
+    _d = P["paired_bootstrap"]["TF-IDF + LR"]
+    paired_tfidf_txt = (f"LSG$-$TF-IDF {_d['mean_diff_lsg_minus_other']:+.3f} "
+                        f"[{_d['ci95'][0]:+.3f}, {_d['ci95'][1]:+.3f}])")
+    # multi-turn vs single-turn paired diff, recomputed (seeded) from predictions
+    _z = np.load(os.path.join(BASE, "results2", "revision", "revision_predictions.npz")) \
+        if os.path.exists(os.path.join(BASE, "results2", "revision", "revision_predictions.npz")) else None
+    if _z is not None:
+        from lsg.revision import paired_bootstrap_diff
+        _m, _lo, _hi = paired_bootstrap_diff(
+            _z["y_target_test"], _z["tgt::LSG multi-turn (K=2)"],
+            _z["tgt::LSG stacked (uncalib.)"])
+        paired_mt_txt = (f"multi$^+$$-$single $+{_m:.3f}$ "
+                         f"[{_lo:+.3f}, {_hi:+.3f}]")
+    else:
+        paired_mt_txt = "unavailable"
 
     coral = P["coral"]
     coral_txt = ("AUPRC " + ", ".join(
