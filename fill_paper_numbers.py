@@ -7,6 +7,8 @@ import json
 import os
 import re
 
+import numpy as np
+
 BASE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(BASE, "paper_v2", "paper", "main.tex.new")
 DST = os.path.join(BASE, "paper_v2", "paper", "main.tex")
@@ -125,12 +127,15 @@ def main():
         "AUPRC_BESTSOLO": f3(max(solos)) if solos else "---",
         "TFIDF_LAT": f2(lat["tfidf_lr_clf_ms_median"]),
         "PAIRED": paired_txt,
+        "PAIRED_TFIDF": paired_tfidf_txt,
+        "PAIRED_MT": paired_mt_txt,
         "MULTITURN_TXT": (
             f"The multi-turn pooled variant (normalised $K=2$, $\\gamma=0.5$) attains "
-            f"AUPRC {mt['auprc']:.3f} with write rate {mt['write_rate']:.3f} at the "
-            f"validation threshold (precision {mt['precision']:.3f}, recall "
-            f"{mt['recall']:.3f}), i.e. no ranking gain and a more pass-through "
-            f"operating point zero-shot; see ablations."),
+            f"AUPRC {mt['auprc']:.3f} (paired vs single-turn {paired_mt_txt}) with "
+            f"write rate {mt['write_rate']:.3f} at the validation threshold "
+            f"(precision {mt['precision']:.3f}, recall {mt['recall']:.3f}, "
+            f"ECE {mt['ece']:.3f} vs {lsg['ece']:.3f} single-turn): better ranking, "
+            f"worse calibration and a more pass-through operating point."),
         "UTILITY_TXT": (
             f"at $c_{{FN}}/c_{{FP}}=5$, utility per 1,000 turns is "
             f"LSG {lsg['utility_cfn5']:.0f}, TF-IDF+LR {tfidf['utility_cfn5']:.0f}, "
