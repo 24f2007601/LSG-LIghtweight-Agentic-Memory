@@ -463,6 +463,10 @@ def main():
         d, lo, hi = paired_bootstrap_diff(y_te, ref, preds_target[other])
         paired[other] = {"mean_diff_lsg_minus_other": d, "ci95": [lo, hi]}
         print(f"paired AUPRC LSG - {other}: {d:+.3f} [{lo:+.3f},{hi:+.3f}]")
+    d, lo, hi = paired_bootstrap_diff(y_te, preds_target["LSG multi-turn (K=2)"], ref)
+    paired["LSG multi-turn (K=2) minus single-turn"] = {
+        "mean_diff": d, "ci95": [lo, hi]}
+    print(f"paired AUPRC multi-turn - single: {d:+.3f} [{lo:+.3f},{hi:+.3f}]")
 
     # ---- ablations (LR-only unless stated; AUPRC on target test) ------------
     print("Running ablations (LR-only)...")
