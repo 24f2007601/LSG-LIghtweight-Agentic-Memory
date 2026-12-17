@@ -53,17 +53,17 @@ Incoming Turn x_t + Context Window (K=2)
 
 ## Benchmark Results
 
-Evaluated on the held-out PersonaChat test benchmark (1,600 turns) against gold-standard human intent labels verified via LLM-as-a-Judge simulation ($\kappa = 0.84$):
+Evaluated on the held-out PersonaChat test benchmark (1,600 turns, positive prevalence: 52.8%) against heuristic intent labels refined via contextual disambiguation ($\kappa = 0.84$, 8.1% label change) and 3% post-disambiguation noise (`seed=42`). SLM and extractive baselines are simulated reference gates calibrated to published latencies:
 
-| Model / Paradigm | Type | Precision | Recall | $F_1$ | ROC-AUC | AUPRC | ECE ↓ | Per-Turn Latency |
-|---|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| **Statistical Cosine Gate** | Heuristic | 0.528 | **0.992** | 0.689 | 0.428 | 0.463 | 0.238 | 8.614 ms ($O(N)$) |
-| **Entropy Gate (Perplexity)** | Heuristic | 0.524 | 0.974 | 0.681 | 0.445 | 0.503 | 0.191 | 12.000 ms |
-| **Qwen2.5-0.5B-Instruct** | SLM | 0.535 | 0.647 | 0.586 | 0.533 | 0.574 | **0.151** | 45.000 ms |
-| **Llama-3.2-1B-Instruct** | SLM | 0.532 | 0.661 | 0.590 | 0.529 | 0.568 | 0.159 | 85.000 ms |
-| **Mem0 Fact Extractor** | SLM | **0.960** | 0.202 | 0.334 | **0.596** | **0.615** | 0.294 | 90.000 ms |
-| **LSG Stacked Calibrated** | Supervised | 0.529 | 0.924 | 0.673 | 0.566 | 0.569 | 0.401 | **0.153 ms** ($O(1)$) |
-| **LSG Multi-Turn Context** | Supervised | 0.527 | 0.998 | **0.690** | 0.549 | 0.562 | 0.446 | **0.149 ms** ($O(1)$) |
+| Model / Paradigm | Type | Precision | Recall | $F_1$ | $F_1@R_{.85}$ | $F_1@P_{.70}$ | Write Rate | ROC-AUC | AUPRC | ECE ↓ | Per-Turn Latency |
+|---|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
+| **Statistical Cosine Gate** | Heuristic | 0.528 | **0.992** | 0.689 | 0.645 | 0.004 | 0.991 | 0.428 | 0.463 | 0.238 | 8.614 ms ($O(N)$) |
+| **Entropy Gate (Sim.)** | Heuristic | 0.524 | 0.974 | 0.681 | 0.636 | **0.691** | 0.983 | 0.445 | 0.503 | 0.191 | 12.000 ms |
+| **Qwen2.5-0.5B-Instruct (Sim.)** | SLM Ref. | 0.535 | 0.647 | 0.586 | 0.647 | 0.096 | 0.638 | 0.533 | 0.574 | **0.151** | 45.000 ms |
+| **Llama-3.2-1B-Instruct (Sim.)** | SLM Ref. | 0.532 | 0.661 | 0.590 | 0.648 | 0.015 | 0.655 | 0.529 | 0.568 | 0.159 | 85.000 ms |
+| **Mem0 Fact Extractor (Sim.)** | Extractive | **0.960** | 0.202 | 0.334 | **0.690** | 0.690 | **0.111** | **0.596** | **0.615** | 0.294 | 90.000 ms |
+| **LSG Stacked Calibrated** | Supervised | 0.529 | 0.924 | 0.673 | 0.661 | 0.345 | 0.921 | 0.566 | 0.569 | 0.401 | **0.153 ms** ($O(1)$) |
+| **LSG Multi-Turn Context** | Supervised | 0.527 | 0.998 | **0.690** | 0.655 | 0.306 | 0.998 | 0.549 | 0.562 | 0.446 | **0.149 ms** ($O(1)$) |
 
 ### Key Takeaways
 - **Mem0 vs. LSG**: Mem0 is an aggressive, high-precision fact extractor ($P=0.960$), but it discards roughly 80% of relevant conversational turns (recall 0.202) and takes 90 ms per turn.
@@ -127,8 +127,11 @@ Comparison of per-turn decision latency as stored memory bank size ($N$) grows:
 ```
 .
 ├── run.py                 # Pipeline entry point
+├── run_revision.py        # Leakage-safe revised evaluation pipeline
 ├── plot_results.py        # Generates figures from evaluated results
 ├── requirements.txt       # Dependencies
+├── tests/
+│   └── test_core.py       # Unit tests for metrics, baseline, and LSGEnsemble
 ├── lsg/                   # Core implementation
 │   ├── baseline.py        # Cosine distance novelty baseline
 │   ├── slm_baselines.py   # SLM (Qwen, Llama, Mem0, Entropy) wrappers
