@@ -1,0 +1,21 @@
+\begin{table}[!t]
+\centering
+\caption{Calibration of the stacked LSG (single post-hoc stage) evaluated on the held-out source test and on the zero-shot PersonaChat target test. Calibrators fit on the 400-turn source calibration split unless stated.}
+\label{tab:calibration}
+\begin{tabular}{@{}llccc@{}}
+\toprule
+\textbf{Calibrator} & \textbf{Split} & \textbf{ECE}$\downarrow$ & \textbf{Brier}$\downarrow$ & \textbf{Log-loss}$\downarrow$ \\
+\midrule
+none & source-test & 0.015 & 0.015 & 0.082 \\
+none & target-test & 0.320 & 0.357 & 1.116 \\
+Platt (source-cal) & source-test & 0.029 & 0.016 & 0.091 \\
+Platt (source-cal) & target-test & 0.307 & 0.348 & 1.052 \\
+Isotonic (source-cal) & source-test & 0.031 & 0.018 & 0.092 \\
+Isotonic (source-cal) & target-test & 0.256 & 0.324 & 0.997 \\
+Temperature (source-cal) & source-test & 0.030 & 0.016 & 0.091 \\
+Temperature (source-cal) & target-test & 0.297 & 0.342 & 1.020 \\
+Platt (target-pool) & source-test & 0.457 & 0.227 & 0.646 \\
+Platt (target-pool) & target-test & 0.002 & 0.248 & 0.690 \\
+\bottomrule
+\end{tabular}
+\end{table}

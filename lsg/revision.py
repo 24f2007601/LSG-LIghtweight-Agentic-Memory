@@ -672,7 +672,7 @@ def write_tables(payload, preds):
     lines.append(r"\begin{table*}[!t]")
     lines.append(r"\centering")
     lines.append(r"\caption{Zero-shot worth-storing evaluation on held-out PersonaChat "
-                 f"(N={len(payload['results']['Cosine novelty gate']['tp'])+payload['results']['Cosine novelty gate']['fp']+payload['results']['Cosine novelty gate']['fn']+payload['results']['Cosine novelty gate']['tn']}, "
+                 f"(N={payload['results']['Cosine novelty gate']['tp']+payload['results']['Cosine novelty gate']['fp']+payload['results']['Cosine novelty gate']['fn']+payload['results']['Cosine novelty gate']['tn']}, "
                  f"STORE prevalence {payload['prevalence_target_test']:.3f}). "
                  r"Precision/recall/F1/write-rate at the $F_2$-optimal threshold chosen on the "
                  r"source-domain calibration split (never on test); ECE/Brier at probabilities "
@@ -786,8 +786,13 @@ def make_figures(payload, preds, y_te):
         lo, hi = m["auprc_ci95"]
         ax.errorbar(lat, m["auprc"], yerr=[[m["auprc"] - lo], [hi - m["auprc"]]],
                     fmt="o", capsize=3, label=name)
-        ax.annotate(name, (lat, m["auprc"]), fontsize=8,
-                    xytext=(4, 4), textcoords="offset points")
+        # keep labels inside the axes for far-right points
+        if lat > 10:
+            ax.annotate(name, (lat, m["auprc"]), fontsize=8, ha="right",
+                        xytext=(-6, 4), textcoords="offset points")
+        else:
+            ax.annotate(name, (lat, m["auprc"]), fontsize=8,
+                        xytext=(4, 4), textcoords="offset points")
     ax.axhline(payload["prevalence_target_test"], ls="--", color="gray", lw=1)
     ax.text(0.98, payload["prevalence_target_test"] + 0.004,
             f"random AUPRC = prevalence ({payload['prevalence_target_test']:.3f})",

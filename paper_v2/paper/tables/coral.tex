@@ -1,0 +1,16 @@
+\begin{table}[!t]
+\centering
+\caption{CORAL domain adaptation (LR head; source train recoloured with covariance of $N$ unlabeled target-pool samples).}
+\label{tab:coral}
+\begin{tabular}{@{}rccc@{}}
+\toprule
+\textbf{$N$ target} & \textbf{AUPRC} & \textbf{ROC-AUC} & \textbf{ECE} \\
+\midrule
+0 & 0.536 & 0.520 & 0.419 \\
+25 & 0.545 & 0.516 & 0.448 \\
+50 & 0.535 & 0.510 & 0.437 \\
+100 & 0.505 & 0.470 & 0.460 \\
+200 & 0.534 & 0.497 & 0.424 \\
+\bottomrule
+\end{tabular}
+\end{table}
